@@ -1,0 +1,15 @@
+streamlit==1.60.0
+chromadb==1.5.9
+langchain==1.2.15
+langchain-core==1.8.5
+langchain-community==0.4.2
+langchain-google-genai==4.5.3
+langchain-ollama==1.1.0
+langgraph==1.1.10
+rank-bm25==0.2.2
+pydantic==2.13.3
+python-dotenv==1.2.2
+httpx==0.28.1
+requests==2.34.2
+onnxruntime==1.26.0
+fastembed==0.9.1
