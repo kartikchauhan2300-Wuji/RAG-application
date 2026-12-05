@@ -1,4 +1,5 @@
 import operator
+import os
 from typing import Annotated, TypedDict, Literal
 from langchain_ollama import ChatOllama
 from langgraph.graph import START, END, StateGraph
@@ -15,8 +16,9 @@ from schemas import(
     PaperComparison,
     ComparisonEntry,
 )
-LLM_MODEL =   "qwen3:8b"
-Ollama_url = "http://127.0.0.1:11434"
+from llm import get_llm, text_of
+LLM_MODEL =   get_llm()
+OLLAMA_URL = os.getenv("OLLAMA_URL")
 max_retries = 2
 use_llm_grader = True
 grader_chars = 600
@@ -37,7 +39,7 @@ def clear_cache() -> None:
 
 
 enable_cache(True)
-llm = ChatOllama(model = LLM_MODEL, base_url = Ollama_url, reasoning = False, temperature= 0)
+llm = get_llm()
 router_llm = llm.with_structured_output(RouteDecision)
 grader_llm = llm.with_structured_output(GradeDocuments)
 extract_llm = llm.with_structured_output(PaperSummary)
@@ -147,7 +149,7 @@ Passages:
 {tools.format_chunks(chunks)}
 
 Question: {state['question']}"""
-    text = llm.invoke(prompt).content.strip()
+    text =  text_of(llm.invoke(prompt)).strip()
     sources = _citations(chunks)
     return {"answer": f"{text}\n\n{_sources_block(sources)}", "sources": sources}
 

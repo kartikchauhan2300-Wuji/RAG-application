@@ -1,27 +1,32 @@
-
+import os
+from dotenv import load_dotenv
+load_dotenv()
 import re
 from pathlib import Path
 
 import chromadb
-import ollama
+
 from langchain.tools import tool
 from rank_bm25 import BM25Okapi
 from sentence_transformers import CrossEncoder
+from embeddings import _onnx_model
+from embeddings import embed_query
+
 
 
 CHROMA_PATH = Path(__file__).resolve().parent.parent / "chromadb"
 COLLECTION_NAME = "rag_docs"
-EMBED_MODEL = "nomic-embed-text"
-RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
-MIN_RERANK_SCORE = None  
+
+RERANKER = os.getenv("RERANKER", "onnx")
+ONXX_RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+_reranker = None
+MIN_RERANK_SCORE = None
 
 col = chromadb.PersistentClient(path=str(CHROMA_PATH)).get_collection(COLLECTION_NAME)
 
 
 
-def embed_query(query: str) -> list[float]:
-    """Embed a question using the SAME call as ingestion."""
-    return ollama.embeddings(model=EMBED_MODEL, prompt=query)["embedding"]
+
 
 
 def vector_search(query: str, k: int = 10, where: dict | None = None) -> list[dict]:
@@ -112,22 +117,31 @@ def merge(vector_hits: list[dict], keyword_hits: list[dict], k: int = 10, rrf_k:
 _reranker = None
 
 
-def _get_reranker() -> CrossEncoder:
-    """Load lazily: the model is large, so only pay for it when first used."""
+def _get_reranker():
     global _reranker
-    if _reranker is None:
-        _reranker = CrossEncoder(RERANK_MODEL, max_length=256) 
+    if _reranker is None and RERANKER != "none":
+        if RERANKER == "bge":
+            from sentence_transformers import CrossEncoder
+            _reranker = CrossEncoder(RERANK_MODEL, max_length=256)
+        else:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+            _reranker = TextCrossEncoder(model_name=ONXX_RERANK_MODEL)
     return _reranker
 
 
 def rerank(query: str, chunks: list[dict], top_n: int = 4) -> list[dict]:
-    """Score each (question, chunk) pair together; keep the best top_n."""
     if not chunks:
         return []
-    scores = _get_reranker().predict([(query, c["text"]) for c in chunks])
-    ranked = sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)[:top_n]
-    return [{**chunk, "rerank": float(score)} for chunk, score in ranked]
-
+    r = _get_reranker()
+    if r is None:                                   # RERANKER=none: keep the RRF order
+        return [{**c, "rerank": c.get("rrf", 0.0)} for c in chunks[:top_n]]
+    texts = [c["text"] for c in chunks]
+    if RERANKER == "bge":
+        scores = r.predict([(query, t) for t in texts])
+    else:
+        scores = list(r.rerank(query, texts))
+    ranked = sorted(zip(chunks, scores), key=lambda p: p[1], reverse=True)[:top_n]
+    return [{**c, "rerank": float(s)} for c, s in ranked]
 
 
 def retrieve_chunks(
@@ -147,6 +161,8 @@ def retrieve_chunks(
     if min_score is not None:
         top = [c for c in top if c["rerank"] >= min_score]
     return top
+    if min_score is not None and RERANKER != "none":
+        top = [c for c in top if c["rerank"] >= min_score]
 
 
 

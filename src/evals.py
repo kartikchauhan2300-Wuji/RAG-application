@@ -204,7 +204,7 @@ def eval_ragas(golden, limit):
     judge = LangchainLLMWrapper(
         ChatOllama(model=LLM_MODEL, base_url=OLLAMA_URL, temperature=0, reasoning=False))
     embeddings = LangchainEmbeddingsWrapper(
-        OllamaEmbeddings(model=tools.EMBED_MODEL, base_url=OLLAMA_URL))
+        OllamaEmbeddings(model="nomic-embed-text", base_url= "http://localhost:11434"),
     result = evaluate(
         dataset=EvaluationDataset.from_list(samples),
         metrics=[Faithfulness(), ResponseRelevancy(),
@@ -212,7 +212,7 @@ def eval_ragas(golden, limit):
         llm=judge,
         embeddings=embeddings,
         run_config=RunConfig(timeout=900, max_workers=1),    # one call at a time on CPU
-    )
+    ))
     df = result.to_pandas()
     RESULTS_DIR.mkdir(exist_ok=True)
     path = RESULTS_DIR / f"ragas_{datetime.now():%Y%m%d_%H%M}.csv"
