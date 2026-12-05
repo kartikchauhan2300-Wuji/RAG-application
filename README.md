@@ -1,4 +1,4 @@
-Agentic RAG: Research Paper Assistant
+Agentic RAG: Research Paper Assistant (This is built on top of my other repository https://github.com/kartikchauhan2300-Wuji/Agentic-RAG-workflow-with-evals-and-results which was limited to local use, but with this i changed the local models to cloud ones, and deployed it.) 
 
 An agentic RAG system that answers questions about a research paper and cites the page and section for every answer. It combines hybrid retrieval, reranking and an agent graph, comes with an evaluation set, and runs as a live demo.
 Live demo: https://rag-application-ikrrsuflfmfmwg9qhcepg5.streamlit.app/
