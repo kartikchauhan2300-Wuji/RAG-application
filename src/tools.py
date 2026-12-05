@@ -8,7 +8,6 @@ import chromadb
 
 from langchain.tools import tool
 from rank_bm25 import BM25Okapi
-from sentence_transformers import CrossEncoder
 from embeddings import _onnx_model
 from embeddings import embed_query
 
