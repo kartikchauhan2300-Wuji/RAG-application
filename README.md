@@ -1,71 +1,82 @@
-<img width="660" height="133" alt="Screenshot 2026-10-21 183558" src="https://github.com/user-attachments/assets/8904fadc-91cf-4a34-bb35-7cace0e0f248" /><img width="1274" height="302" alt="Screenshot 2026-10-21 181941" src="https://github.com/user-attachments/assets/9ccd98e3-dca8-402e-9be5-d6728812b191" /># Agentic-RAG-chatbot
-Completely local agentic rag chatbot 
-Uses a Grader node to classify the questions, reranker consisting of vector and bm25 search and a cache.
+Agentic RAG: Research Paper Assistant
 
+An agentic RAG system that answers questions about a research paper and cites the page and section for every answer. It combines hybrid retrieval, reranking and an agent graph, comes with an evaluation set, and runs as a live demo.
+Live demo: https://rag-application-ikrrsuflfmfmwg9qhcepg5.streamlit.app/
+What it does
+Answers questions about the indexed paper, with page and section citations
+Retrieves with vector search + BM25 keyword search, merges them with reciprocal rank fusion (RRF), then reranks the candidates
+Runs as an agent graph (LangGraph) that routes the question, retrieves, checks relevance and answers, and says so when the paper doesn't contain the answer
+Exposes the same pipeline as a FastAPI service (/ask, /health) and as a Streamlit chat UI
+Ships with evals so changes to the model, embedder or reranker can be measured, not guessed
+**Architecture**
+                     user question
+                          |
+                          v
+                 +-----------------+
+                 |  Agent graph    |   (LangGraph)
+                 |                 |
+                 |                 |
+                 +--------+--------+
+                          |
+                          v
+        +-----------------+-----------------+
+        |                                   |
+        v                                   v
+  Vector search                         BM25 keyword
+  (Chroma, nomic embeddings)            search
+        |                                   |
+        +-----------------+-----------------+
+                          |
+                          v
+                Reciprocal rank fusion
+                          |
+                          v
+                 Reranker (cross-encoder)
+                          |
+                          v
+              Top passages above threshold
+          (none left -> "not found in the paper")
+                          |
+                          v
+                 Gemini generates answer
+                          |
+                          v
+          Answer + sources (file, page, section)
+          Stack: Python, LangGraph, LangChain, ChromaDB, rank-bm25, nomic-embed-text (ONNX via fastembed), a small ONNX cross-encoder reranker, Gemini (free tier) for generation, FastAPI, Streamlit, Docling for parsing the paper during ingestion.
+Results
+Local model vs hosted model
 
-So this is my first project regarding Agentic RAG, its a RAG pipeline built on top of a arxiv research paper.
-I am going to talk about the plus points and the flaws present in this pipeline.
-First going with the flaws, 
-The latency is too high right now for a RAG pipeline, it takes about 150-200 seconds for the pipeline to answer a single question on a cold run, to counter that i have used caching method to drop the latency, which showed that the time dropped to half its original time in the cold run or even better which was 5-10 times less than the cold run.
-This can be seen through the videos presented below which are of the fastapi endpoints for this project.
-https://github.com/user-attachments/assets/f63a5836-fd7c-4efc-bab9-5585cc46fe85
-As seen in this video, this tells us two things about the pipeline
-First:- The system is not hallucinating when it comes to giving answers
-Second:- The caching method works and improved the latency
+Local Qwen 7B through Ollama	(200secs cold time)	(20-25s warm time)
+Gemini free tier (this demo)	(8-15 secs cold)	(sub 5 secs warm)
 
-WHY I DIDN'T USE ANY OTHER METHOD THAN CACHING TO IMPROVE LATENCY?
-So the reason for me choosing caching and not other methods such as tightening the rerank score or limiting the top k vector hits was that i didn't want to compromise the answer quality, because this pipeline is completely local in the first place so some issues arrive from there also and tightening the parameters on top of that could have resulted in poor answer quality, this is something i look forward to counter or improve in my future projects.
+**Engineering decisions and trade-offs**
 
-Then coming on the eval results, they came back very positive too
-As seen there are vector hits and bm25 search for questions that are answerable and most of the time the rerank score is very close to the ideal range (majority being 0.8-1), though it is seen that the pipeline is not doing that well in extract type questions, something which i saw too when running the questions myself, will strive to improve this as well.
+Moving from a local model to a hosted one. Generation moved from a local 7B model to the Gemini API's free tier. Cold-run latency dropped from minutes to seconds. The model is a config setting, so the project still runs fully locally with Ollama.
 
-This whole project is written mostly by Claude except for the dataset used to evaluate the pipeline, i wrote that myself looking at the data on which this pipeline is based upon. Also, I can comfortably explain each and every node present in this pipeline.
+Embeddings: kept the same model. I considered switching to a smaller embedding model but kept nomic-embed-text, because a smaller vector size was a quality risk and the size saving was small. To run without an Ollama server on the host, the same model runs in-process as an ONNX model through fastembed. I checked it against the Ollama version before relying on it: same 768 dimensions, cosine similarity about 0.99 on a test query, and the same top-5 passages on 5 of 5 test questions. So the existing index was reused with no re-ingestion.
 
-SO IF MOST OF THE PROJECT IS WRITTEN BY CLAUDE THEN WHAT DID I DO?
-1. Wrote the dataset.
-2. Ran sanity checks after each function and for each script to ensure that the pipeline is working as expected.
-3. Decided the structure of this project.
-4. Fixed errors arising in the pipeline.
-5. Ran evals and measured them.
+Reranker: replaced for deployment. The original reranker (bge-reranker-v2-m3 through sentence-transformers) needs torch and a lot of memory, which doesn't fit a free host. It was swapped for a small ONNX cross-encoder. Reranker scores sit on different scales, so the relevance threshold was recalibrated by measuring scores on answerable and unanswerable questions, and the choice was checked with the eval table above.
 
+Hosting. Streamlit Community Cloud, because it's free, deploys from GitHub and fits a chat UI. The app runs the pipeline in-process, with no separate API server on the host. The finished Chroma index is committed to the repo, so the host doesn't run Docling or Ollama.
 
-**Here is the proof for me running Sanity checks for each script**
-**Schemas.py**
-[sanity_check_code_block.md](https://github.com/user-attachments/files/33826641/sanity_check_code_block.md), This is the code block for sanity checking schemas
-<img width="1283" height="88" alt="Image" src="https://github.com/user-attachments/assets/e76474c4-917f-4fa6-9a28-233b80f53c56" />
-Result for schemas' sanity check, (Note - U may question that in the picture the project is named legal_doc_assistance but here it is agent_rag_chatbot, that is because i initially chose a legal doc dataset for this project but then shifted to this and changed the name recently only.)
+Cost. Total cost to run the demo: free tiers only, with no billing attached to the model key.
 
-**Tools.py**
-[retrieval_sanity_check.md](https://github.com/user-attachments/files/33826923/retrieval_sanity_check.md)
-<img width="1274" height="302" alt="Image" src="https://github.com/user-attachments/assets/76fce51b-4c01-4b9f-8cb4-c7421ffc8c57" />
+Protecting the free quota. Per-session question limit, a daily cap across all visitors, an LLM response cache, and friendly messages when the quota is exhausted.
 
-**Graph.py**
-[graph_workflow_sanity_check.md](https://github.com/user-attachments/files/33827091/graph_workflow_sanity_check.md)
-<img width="660" height="133" alt="Image" src="https://github.com/user-attachments/assets/9b434d7d-60b4-4740-a714-89d692e236b8" />****
+**Limitations**
+Indexes one paper in the demo, so it's a pipeline demonstration, not a general document assistant.
+Free-tier limits: the demo may say "quota used up" at busy times. On the free Gemini tier, questions sent to the demo may be used by Google to improve its products, so don't enter anything sensitive.
+The app sleeps when idle, and the first request after waking is slower.
+The eval set is small, so differences between setups of a few points are not conclusive.
+Answer text can vary slightly between runs, because the hosted model ignores the temperature setting.
 
-For ingestion it was 
-print (metadatas(0))
-print (metadatas(50))
-And the answer came back to 19.7
-
-**SOURCES USED FOR REFERENCE AND UNDERSTANDING THE LOGIC BEHIND THE SYSTEM**
-https://docs.langchain.com/oss/python/langgraph/workflows-agents
-https://docs.langchain.com/oss/python/langgraph/agentic-rag#create-a-retriever-tool
-https://docling-project.github.io/docling/concepts/chunking/#hybrid-chunker****
-And various other documentation of the tools used in this, Such as FastApi, BM25, etc.
-
-
-
-So that is it, for my next projects some key takeaways are improving the latency without trading off the answer quality, incorporate semantic and embedding cache in the workflow too, maybe improve the dataset by making it bigger as well.
-
-Thankuu!!
-
-
-
-
-
-
-
+Development note
+Most of the code was written with AI assistance, i chose the architecture, the trade-offs, ran the evaluation tests and debugged the deployment, and can explain every component. 
+What I'd do next
+Index more papers and use the compare workflow across them
+Add a stronger eval set with a human-checked answer key
+Security testing of the deployed app (prompt injection through documents, quota abuse)
+Thanku!
 
 
 
