@@ -149,7 +149,7 @@ Passages:
 {tools.format_chunks(chunks)}
 
 Question: {state['question']}"""
-    text =  text_of(llm.invoke(prompt)).strip()
+    text = text_of(llm.invoke(prompt)).strip().strip('"')
     sources = _citations(chunks)
     return {"answer": f"{text}\n\n{_sources_block(sources)}", "sources": sources}
 
