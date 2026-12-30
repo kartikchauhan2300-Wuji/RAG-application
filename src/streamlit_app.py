@@ -11,7 +11,7 @@ try:
 except Exception:
     API_URL = os.environ.get("API_URL")
 
-st.set_page_config(page_title="Research Paper Agent", page_icon="📄")
+st.set_page_config(page_title="Research Paper Agent", page_icon="📄", layout="centered")
 
 # On Streamlit Cloud the keys come from Secrets; locally, llm.py reads .env.
 try:
@@ -27,9 +27,11 @@ DAILY_CAP = 60      # questions per day for the whole app; tune after counting L
 
 @st.cache_resource(show_spinner="Loading the pipeline (the first load is slow)...")
 def load_pipeline():
+    if API_URL:                      # UI only; the heavy work happens in the API process
+        return None, None
     import graph
     import tools
-
+    tools._get_reranker()
     return graph, tools
 
 
@@ -46,9 +48,6 @@ def daily_used() -> int:
     return s["count"]
 
 
-graph, tools = load_pipeline()
-
-
 def unique_sources(sources):
     seen, out = set(), []
     for s in sources:
@@ -62,10 +61,22 @@ def unique_sources(sources):
 def show_sources(sources):
     if not sources:
         return
-    with st.expander(f"Sources ({len(sources)})"):
+    with st.expander(f"Sources ({len(sources)})", icon=":material/menu_book:"):
         for s in sources:
             page = f"p.{s['page']}" if s.get("page") is not None else ""
             st.markdown(f"- **{s.get('source')}** {page} - {s.get('heading') or ''}")
+
+
+def show_message(m):
+    with st.chat_message(m["role"]):
+        if m["role"] == "user":
+            st.markdown(m["content"])
+            return
+        # The sources are listed in their own panel, so drop the copy at the end of the answer.
+        st.markdown(m["content"].split("\n\nSources:\n")[0])
+        show_sources(m.get("sources", []))
+        if m.get("meta"):
+            st.caption(m["meta"])
 
 
 def run_question(q: str):
@@ -101,37 +112,44 @@ def run_question(q: str):
 
 
 # ---------- UI ----------
-st.title("📄 Research Paper Agent")
-st.caption(
-    "Ask questions about the indexed paper. Answers cite page and section. "
-    "Demo on a free-tier model: questions are sent to Google's Gemini API, and usage is limited."
-)
-
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "asked" not in st.session_state:
     st.session_state.asked = 0
 
+st.title("Research Paper Agent")
+st.caption("Ask questions about the indexed paper. Answers cite page and section.")
+notice = st.empty()  # filled last, so the count includes the question just asked
+
+graph, tools = load_pipeline()
+
 with st.sidebar:
-    st.header("About")
+    st.subheader("Indexed papers")
     try:
         names = requests.get(f"{API_URL}/health", timeout=5).json().get("papers", []) if API_URL else graph.list_sources()
-        st.write("Papers loaded: " + ", ".join(map(str, names)))
+        for name in names:
+            st.markdown(f"- {name}")
     except Exception:
-        pass
-    except Exception:
-        pass
-    st.write(f"Questions left this session: {max(0, SESSION_LIMIT - st.session_state.asked)}")
+        st.caption("Unavailable right now.")
+    st.divider()
+    st.subheader("How it works")
+    st.markdown(
+        "1. Searches by meaning and by keyword\n"
+        "2. Reranks the passages found\n"
+        "3. Answers from them, with page citations"
+    )
 
+welcome = st.empty()
 for m in st.session_state.messages:
-    with st.chat_message(m["role"]):
-        st.markdown(m["content"])
-        if m["role"] == "assistant":
-            show_sources(m.get("sources", []))
-            if m.get("meta"):
-                st.caption(m["meta"])
+    show_message(m)
 
 question = st.chat_input("Ask about the paper", max_chars=1000)
+
+if not st.session_state.messages and not question:
+    with welcome.container(border=True):
+        st.markdown("**What would you like to know?**")
+        st.caption("Ask what the paper says about a concept, a method, a dataset or a comparison.")
+
 if question:
     q = question.strip()
     if len(q) < 3:
@@ -143,26 +161,17 @@ if question:
     else:
         st.session_state.asked += 1
         st.session_state.messages.append({"role": "user", "content": q})
-        with st.chat_message("user"):
-            st.markdown(q)
+        show_message(st.session_state.messages[-1])
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 answer, sources, meta = run_question(q)
-            st.markdown(answer)
-            show_sources(sources)
-            if meta:
-                st.caption(meta)
         st.session_state.messages.append(
             {"role": "assistant", "content": answer, "sources": sources, "meta": meta}
         )
+        st.rerun()  # redraws the reply in its finished layout
 
-@st.cache_resource(show_spinner="Loading the pipeline...")
-def load_pipeline():
-    if API_URL:                      # UI only; the heavy work happens in the API process
-        return None, None
-    import graph
-    import tools
-    tools._get_reranker()
-    return graph, tools
-
-graph, tools = load_pipeline()
+left = max(0, SESSION_LIMIT - st.session_state.asked)
+notice.warning(
+    f"**Limited free-tier demo. {left} of {SESSION_LIMIT} questions left this session.** "
+    "Questions are sent to Google's Gemini API."
+)

@@ -20,7 +20,7 @@ RESULTS_DIR = HERE.parent / "eval_results"
 PAGE_TOLERANCE = 0                  # 1 = a neighbouring page also counts as a hit
 K_CANDIDATES, TOP_N = 10, 4
 STAGES = ["vec", "bm25", "merged", "rerank", "final"]
-REFUSAL_MARKERS = ("couldn't find", "couldn\u2019t find", "could not find", "needs at least two")
+REFUSAL_MARKERS = ("not found in the indexed papers", "couldn't find", "couldn\u2019t find", "could not find", "needs at least two")
 
 
 # ---------- helpers ----------

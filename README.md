@@ -43,7 +43,7 @@ This builds on my [local-only version](https://github.com/kartikchauhan2300-Wuji
                           |
                           v
              Top passages above threshold
-         (none left -> "not found in the paper")
+         (none left -> "Answer not found in the indexed papers")
                           |
                           v
                 Gemini generates answer
@@ -65,26 +65,29 @@ The test set has 20 questions: 15 the paper can answer and 5 it can't. A "hit" m
 | Vector search only | 9 / 15 | 60% |
 | BM25 only | 14 / 15 | 93% |
 | Merged (RRF) | 14 / 15 | 93% |
-| After reranking (final) | 13 / 15 | 87% |
+| After reranking | 14 / 15 | 93% |
+| After the relevance threshold (what the agent sees) | 12 / 15 | 80% |
 
-- The expected page was the top result for 9 of 15 questions. Mean reciprocal rank is 0.72.
-- Reranker best scores ranged from 0.126 to 0.997 on answerable questions and from 0.000 to 0.095 on out-of-scope ones.
-- Both misses were comparison questions about agentic RAG designs.
+- Mean reciprocal rank of the final list is 0.65.
+- All 5 out-of-scope questions returned no passages.
+- The threshold costs two hits, and BM25 alone currently finds more expected pages than the final list.
 
-Source: [`retrieval_20261204_2035.csv`](eval_results/retrieval_20261204_2035.csv)
+Source: [`retrieval_threshold_0.2_20261231_0007.csv`](eval_results/retrieval_threshold_0.2_20261231_0007.csv), run with the deployed reranker.
 
 ### End to end
 
-The saved agent run completed only 9 of the 20 questions. The other 11, including all 5 out-of-scope ones, stopped with an `AttributeError`. On the 9 that completed:
+All 20 questions completed.
 
 | Measure | Result |
 |---|---|
-| Routed to the expected path | 8 / 9 |
-| Cited an expected page | 6 / 9 |
+| Routed to the expected path | 19 / 20 |
+| Out-of-scope questions correctly refused | 5 / 5 |
+| Answerable questions that got an answer | 13 / 15 |
+| Answerable questions that cited an expected page | 8 / 15 |
 
-These answers have not been manually graded.
+These answers have not been manually graded, and an answer is not necessarily a correct one: some dataset questions get a list of every dataset on the page instead of the one asked about. Results vary between runs.
 
-Source: [`graph_20261204_2046.csv`](eval_results/graph_20261204_2046.csv)
+Source: [`graph_20261231_0028.csv`](eval_results/graph_20261231_0028.csv)
 
 ### Response time: local vs hosted model
 
@@ -108,7 +111,7 @@ Source: [`graph_20261204_2046.csv`](eval_results/graph_20261204_2046.csv)
 ## Limitations
 
 - The demo indexes one paper, so it shows the pipeline and is not a general document assistant.
-- The end-to-end evaluation above is incomplete and needs a full rerun.
+- The agent still refuses some questions the paper can answer, and extraction of single facts is weak.
 - The eval set is small, so differences of a few points are not conclusive.
 - The demo may say "quota used up" at busy times.
 - On the Gemini free tier, Google may use questions to improve its products, so don't enter anything sensitive.
@@ -120,7 +123,7 @@ Most of the code was written with AI assistance. I chose the architecture and tr
 
 ## What I'd do next
 
-- Rerun the end-to-end evaluation with a human-checked answer key
+- Grade the answers against a human-checked key and fix single-fact extraction
 - Index more papers and use the compare workflow across them
 - Security test the deployed app (prompt injection through documents, quota abuse)
 

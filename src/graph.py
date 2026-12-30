@@ -20,8 +20,8 @@ from llm import get_llm, text_of
 LLM_MODEL =   get_llm()
 OLLAMA_URL = os.getenv("OLLAMA_URL")
 max_retries = 2
+NOT_FOUND = "Answer not found in the indexed papers"
 use_llm_grader = True
-grader_chars = 600
 CACHE_PATH = Path(__file__).resolve().parent/ "cache" / "llm_cache.db"
 def enable_cache(on: bool = True) -> None:
     """Turn the SQLite cache on (survives restarts) or off (always call the model)."""
@@ -106,9 +106,10 @@ def grade_node(state: GraphState):
         return {"relevant": False}
     if not use_llm_grader:
         return {"relevant": True}
-    passages = "\n\n".join(c["text"][:grader_chars] for c in chunks[:3])
+    passages = "\n\n".join(c["text"] for c in chunks)
     prompt = f"""Decide whether the passages contain information that helps answer the question.
-Answer 'yes' if they do, otherwise 'no'.
+Answer 'yes' if any passage is useful for any part of the question, for example about one side of a comparison.
+Answer 'no' only if none of them relate to it.
 
 Question: {state['question']}
 
@@ -134,7 +135,7 @@ Return only the rewritten query, nothing else.
 
 Original question: {state['question']}
 Last query: {state['query']}"""
-    text = llm.invoke(prompt).content.strip().strip('"')
+    text = text_of(llm.invoke(prompt)).strip().strip('"')
     new_query = text.splitlines()[0] if text else state["question"]
     return {"query": new_query or state["question"], "retries": state.get("retries", 0) + 1}
 
@@ -143,13 +144,16 @@ Last query: {state['query']}"""
 def answer_node(state: GraphState):
     chunks = state["chunks"]
     prompt = f"""Answer the question using ONLY the passages below.
-If they do not contain the answer, say you could not find it. Be concise. Do not state page numbers; Sources are added seperately.
+If they answer it even partly, answer from what they say. Only if nothing in them helps, reply exactly: {NOT_FOUND}
+Be concise. Do not state page numbers; Sources are added seperately.
 
 Passages:
 {tools.format_chunks(chunks)}
 
 Question: {state['question']}"""
     text = text_of(llm.invoke(prompt)).strip().strip('"')
+    if NOT_FOUND.lower() in text.lower():
+        return {"answer": NOT_FOUND, "sources": []}
     sources = _citations(chunks)
     return {"answer": f"{text}\n\n{_sources_block(sources)}", "sources": sources}
 
@@ -186,7 +190,7 @@ Text:
 
 
 def give_up_node(state: GraphState):
-    return {"answer": "I couldn't find this in the indexed papers.", "sources": []}
+    return {"answer": NOT_FOUND, "sources": []}
 
 
 def not_enough_papers_node(state: GraphState):
@@ -210,7 +214,7 @@ Passages:
 {tools.format_chunks(chunks)}
 
 Question: {state['question']}"""
-        finding = llm.invoke(prompt).content.strip()
+        finding = text_of(llm.invoke(prompt)).strip()
         page = chunks[0]["page"]
   
     entry = ComparisonEntry(source=state["source"], finding=finding, page=page)
@@ -245,7 +249,7 @@ Question: {state['question']}
 
 Findings:
 {listing}"""
-    summary = llm.invoke(prompt).content.strip()
+    summary = text_of(llm.invoke(prompt)).strip()
     comparison = PaperComparison(
         aspect=state["question"],
         entries=[ComparisonEntry(**e) for e in entries],

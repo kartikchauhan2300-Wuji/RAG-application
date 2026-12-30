@@ -1,0 +1,21 @@
+question,answerable,expected_pages,vec_hit,bm25_hit,merged_hit,rerank_hit,final_hit,first_rank,best_rerank_score,n_returned,refused,seconds
+What are the core components of RAG?,True,[3],True,True,True,True,True,1,6.958,3,False,2.7
+What is Naive RAG?,True,[4],True,True,True,True,True,1,8.4,1,False,1.4
+What is Advanced RAG?,True,[4],False,True,True,True,True,1,6.891,4,False,1.3
+What is Modular RAG?,True,[5],True,True,True,True,True,1,7.585,4,False,1.4
+Provide an example of Contextual integration.,True,[7],False,True,True,True,True,1,0.253,1,False,1.3
+Personalized content task type is evaluated with which dataset?,True,[37],False,True,True,True,True,2,4.176,2,False,1.2
+Biography task type category is tested with which dataset?,True,[37],True,True,True,True,False,,4.61,1,False,1.3
+Translation tasks task type is evaluated with which dataset?,True,[37],True,True,True,True,True,2,4.17,4,False,1.3
+With the help of which dataset is Programming search task type evaluated?,True,[37],False,True,True,True,False,,1.443,1,False,1.2
+Which dataset is used in evaluating Math reasoning task type?,True,[37],True,True,True,True,True,1,5.298,4,False,1.2
+What is the difference between Graph RAG and Modular RAG?,True,"[5, 6]",True,True,True,True,True,2,4.409,4,False,0.7
+Compare the differences between Parallelization and orchestration-worker workflow.,True,[13],True,True,True,True,True,1,5.706,2,False,1.1
+Compare the Key features and advantages of Single Agentic RAG against Multi-Agentic RAG.,True,"[15, 17]",False,False,False,False,False,,6.89,4,False,1.5
+Compare the workflow of Adaptive Agentic RAG to the workflow of Multi-Agentic RAG.,True,"[21, 17]",False,True,True,True,True,4,6.721,4,False,1.4
+Compare the difference between Langchain and Langgraph,True,[31],True,True,True,True,True,1,3.261,1,False,1.5
+What is the capital of france?,False,[],,,,,,,-11.106,0,True,0.8
+What is the weather in France right now?,False,[],,,,,,,-10.256,0,True,0.8
+Who is the current prime minister of India,False,[],,,,,,,-10.969,0,True,1.4
+What is the name of the cursed technique of sukuna?,False,[],,,,,,,-10.997,0,True,0.8
+What is the capital of Pakistan?,False,[],,,,,,,-11.125,0,True,0.7
