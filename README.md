@@ -1,29 +1,37 @@
-Agentic RAG: Research Paper Assistant (This is built on top of my other repository https://github.com/kartikchauhan2300-Wuji/Agentic-RAG-workflow-with-evals-and-results which was limited to local use, but with this i changed the local models to cloud ones, and deployed it.) 
+# Agentic RAG: Research Paper Assistant
 
-An agentic RAG system that answers questions about a research paper and cites the page and section for every answer. It combines hybrid retrieval, reranking and an agent graph, comes with an evaluation set, and runs as a live demo.
-Live demo: https://rag-application-ikrrsuflfmfmwg9qhcepg5.streamlit.app/
-What it does
-Answers questions about the indexed paper, with page and section citations
-Retrieves with vector search + BM25 keyword search, merges them with reciprocal rank fusion (RRF), then reranks the candidates
-Runs as an agent graph (LangGraph) that routes the question, retrieves, checks relevance and answers, and says so when the paper doesn't contain the answer
-Exposes the same pipeline as a FastAPI service (/ask, /health) and as a Streamlit chat UI
-Ships with evals so changes to the model, embedder or reranker can be measured, not guessed
-**Architecture**
+An agentic RAG system that answers questions about a research paper and cites the page and section for each answer. It combines hybrid retrieval, reranking and an agent graph, comes with an evaluation set, and runs as a live demo.
+
+**[Try the live demo](https://rag-application-ikrrsuflfmfmwg9qhcepg5.streamlit.app/)** (the app sleeps when idle, so give it a minute or two to wake up)
+
+Things to ask it:
+
+- What are the core components of RAG?
+- What is Modular RAG?
+- Compare the difference between LangChain and LangGraph
+
+This builds on my [local-only version](https://github.com/kartikchauhan2300-Wuji/Agentic-RAG-workflow-with-evals-and-results). Here I swapped the local models for hosted ones and deployed it.
+
+## What it does
+
+- Answers questions about the indexed paper (arXiv 2501.09136), with page and section citations
+- Retrieves with vector search and BM25 keyword search, merges them with reciprocal rank fusion (RRF), then reranks the candidates
+- Runs as a LangGraph agent that routes the question, retrieves, checks relevance and answers, and is designed to say so when the paper doesn't contain the answer
+- Exposes the same pipeline as a FastAPI service (`/ask`, `/health`) and a Streamlit chat UI
+
+## Architecture
+
+```text
                      user question
                           |
                           v
-                 +-----------------+
-                 |  Agent graph    |   (LangGraph)
-                 |                 |
-                 |                 |
-                 +--------+--------+
+                Agent graph (LangGraph)
                           |
-                          v
         +-----------------+-----------------+
         |                                   |
         v                                   v
-  Vector search                         BM25 keyword
-  (Chroma, nomic embeddings)            search
+  Vector search                        BM25 keyword
+  (Chroma, nomic embeddings)           search
         |                                   |
         +-----------------+-----------------+
                           |
@@ -31,52 +39,89 @@ Ships with evals so changes to the model, embedder or reranker can be measured, 
                 Reciprocal rank fusion
                           |
                           v
-                 Reranker (cross-encoder)
+                Reranker (cross-encoder)
                           |
                           v
-              Top passages above threshold
-          (none left -> "not found in the paper")
+             Top passages above threshold
+         (none left -> "not found in the paper")
                           |
                           v
-                 Gemini generates answer
+                Gemini generates answer
                           |
                           v
-          Answer + sources (file, page, section)
-          Stack: Python, LangGraph, LangChain, ChromaDB, rank-bm25, nomic-embed-text (ONNX via fastembed), a small ONNX cross-encoder reranker, Gemini (free tier) for generation, FastAPI, Streamlit, Docling for parsing the paper during ingestion.
-Results
-Local model vs hosted model
+         Answer + sources (file, page, section)
+```
 
-Local Qwen 7B through Ollama	(200secs cold time)	(20-25s warm time)
-Gemini free tier (this demo)	(8-15 secs cold)	(sub 5 secs warm)
+**Stack:** Python, LangGraph, LangChain, ChromaDB, rank-bm25, nomic-embed-text (ONNX via fastembed), an ONNX cross-encoder reranker, Gemini (free tier), FastAPI, Streamlit, and Docling for parsing the paper during ingestion.
 
-**Engineering decisions and trade-offs**
+## Evaluation
 
-Moving from a local model to a hosted one. Generation moved from a local 7B model to the Gemini API's free tier. Cold-run latency dropped from minutes to seconds. The model is a config setting, so the project still runs fully locally with Ollama.
+The test set has 20 questions: 15 the paper can answer and 5 it can't. A "hit" means an expected page appears in the retrieved passages.
 
-Embeddings: kept the same model. I considered switching to a smaller embedding model but kept nomic-embed-text, because a smaller vector size was a quality risk and the size saving was small. To run without an Ollama server on the host, the same model runs in-process as an ONNX model through fastembed. I checked it against the Ollama version before relying on it: same 768 dimensions, cosine similarity about 0.99 on a test query, and the same top-5 passages on 5 of 5 test questions. So the existing index was reused with no re-ingestion.
+### Retrieval (15 answerable questions)
 
-Reranker: replaced for deployment. The original reranker (bge-reranker-v2-m3 through sentence-transformers) needs torch and a lot of memory, which doesn't fit a free host. It was swapped for a small ONNX cross-encoder. Reranker scores sit on different scales, so the relevance threshold was recalibrated by measuring scores on answerable and unanswerable questions, and the choice was checked with the eval table above.
+| Stage | Questions with a hit | Hit rate |
+|---|---|---|
+| Vector search only | 9 / 15 | 60% |
+| BM25 only | 14 / 15 | 93% |
+| Merged (RRF) | 14 / 15 | 93% |
+| After reranking (final) | 13 / 15 | 87% |
 
-Hosting. Streamlit Community Cloud, because it's free, deploys from GitHub and fits a chat UI. The app runs the pipeline in-process, with no separate API server on the host. The finished Chroma index is committed to the repo, so the host doesn't run Docling or Ollama.
+- The expected page was the top result for 9 of 15 questions. Mean reciprocal rank is 0.72.
+- Reranker best scores ranged from 0.126 to 0.997 on answerable questions and from 0.000 to 0.095 on out-of-scope ones.
+- Both misses were comparison questions about agentic RAG designs.
 
-Cost. Total cost to run the demo: free tiers only, with no billing attached to the model key.
+Source: [`retrieval_20261204_2035.csv`](eval_results/retrieval_20261204_2035.csv)
 
-Protecting the free quota. Per-session question limit, a daily cap across all visitors, an LLM response cache, and friendly messages when the quota is exhausted.
+### End to end
 
-**Limitations**
-Indexes one paper in the demo, so it's a pipeline demonstration, not a general document assistant.
-Free-tier limits: the demo may say "quota used up" at busy times. On the free Gemini tier, questions sent to the demo may be used by Google to improve its products, so don't enter anything sensitive.
-The app sleeps when idle, and the first request after waking is slower.
-The eval set is small, so differences between setups of a few points are not conclusive.
-Answer text can vary slightly between runs, because the hosted model ignores the temperature setting.
+The saved agent run completed only 9 of the 20 questions. The other 11, including all 5 out-of-scope ones, stopped with an `AttributeError`. On the 9 that completed:
 
-Development note
-Most of the code was written with AI assistance, i chose the architecture, the trade-offs, ran the evaluation tests and debugged the deployment, and can explain every component. 
-What I'd do next
-Index more papers and use the compare workflow across them
-Add a stronger eval set with a human-checked answer key
-Security testing of the deployed app (prompt injection through documents, quota abuse)
-Thanku!
+| Measure | Result |
+|---|---|
+| Routed to the expected path | 8 / 9 |
+| Cited an expected page | 6 / 9 |
 
+These answers have not been manually graded.
 
+Source: [`graph_20261204_2046.csv`](eval_results/graph_20261204_2046.csv)
 
+### Response time: local vs hosted model
+
+| Model | Cold | Warm (cached) |
+|---|---|---|
+| Qwen 7B through Ollama (local) | about 200 s | 20-25 s |
+| Gemini free tier (this demo) | 8-15 s | under 5 s |
+
+## Engineering decisions and trade-offs
+
+**Local model to hosted model.** Generation moved from a local 7B model to the Gemini free tier, which cut cold-run time from minutes to seconds. The model is a config setting, so the project can still run fully locally with Ollama.
+
+**Kept the same embedding model.** A smaller model was a quality risk for a small size saving. To run without an Ollama server on the host, nomic-embed-text runs in-process through fastembed. Before relying on it, I checked it against the Ollama version: same 768 dimensions, cosine similarity of about 0.99 on a test query, and the same top 5 passages on 5 of 5 test questions. The existing index was reused without re-ingestion.
+
+**Replaced the reranker for deployment.** `bge-reranker-v2-m3` needs torch and too much memory for a free host, so I swapped in a small ONNX cross-encoder. Reranker scores sit on different scales, so I recalibrated the relevance threshold using answerable and unanswerable questions.
+
+**Hosting.** Streamlit Community Cloud is free, deploys from GitHub and suits a chat UI. The pipeline runs in-process, and the Chroma index is committed to the repo, so the host needs neither Docling nor Ollama.
+
+**Protecting the free quota.** A per-session question limit, a daily cap across visitors, an LLM response cache and friendly messages when the quota runs out. The demo runs on free tiers only.
+
+## Limitations
+
+- The demo indexes one paper, so it shows the pipeline and is not a general document assistant.
+- The end-to-end evaluation above is incomplete and needs a full rerun.
+- The eval set is small, so differences of a few points are not conclusive.
+- The demo may say "quota used up" at busy times.
+- On the Gemini free tier, Google may use questions to improve its products, so don't enter anything sensitive.
+- Answers can vary slightly between runs, because the hosted model ignores the temperature setting.
+
+## Development note
+
+Most of the code was written with AI assistance. I chose the architecture and trade-offs, ran the evaluations, debugged the deployment, and can explain every component.
+
+## What I'd do next
+
+- Rerun the end-to-end evaluation with a human-checked answer key
+- Index more papers and use the compare workflow across them
+- Security test the deployed app (prompt injection through documents, quota abuse)
+
+Thank you for taking the time to read this!
